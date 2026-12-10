@@ -126,7 +126,7 @@ fn capture(device_name: Option<String>, flows: Vec<(String, String)>) -> Result<
     // Start capture
     let mut cap = Capture::from_device(device)?
         .snaplen(9000)
-        .immediate_mode(true)
+        .timeout(1000) // 1000ms
         .open()?;
 
     // Compile flow selectors
