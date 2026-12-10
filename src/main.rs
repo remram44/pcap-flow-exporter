@@ -3,7 +3,7 @@ use std::env::args_os;
 use std::ffi::OsString;
 use std::process::exit;
 use tracing::info;
-use prometheus::{IntCounterVec, register_int_counter_vec};
+use prometheus::{IntCounter, IntCounterVec, register_int_counter, register_int_counter_vec};
 
 fn parse_num_option<N: std::str::FromStr>(opt: Option<OsString>, flag: &'static str) -> N {
     let opt = match opt {
@@ -166,15 +166,23 @@ fn capture(device_name: Option<String>, flows: Vec<(String, String)>) -> Result<
         packets.with_label_values(&[&name]).inc_by(0);
         bytes.with_label_values(&[&name]).inc_by(0);
     }
+    let overflows: IntCounter = register_int_counter!(
+        "pcap_overflows_total",
+        "Number of time the capture overflowed (packets were lost)",
+    ).unwrap();
 
-    while let Ok(packet) = cap.next_packet() {
-        for (name, prog, _) in &flows {
-            if prog.filter(&packet) {
-                packets.with_label_values(&[&name]).inc();
-                bytes.with_label_values(&[&name]).inc_by(packet.data.len() as u64);
+    loop {
+        match cap.next_packet() {
+            Ok(packet) => {
+                for (name, prog, _) in &flows {
+                    if prog.filter(&packet) {
+                        packets.with_label_values(&[&name]).inc();
+                        bytes.with_label_values(&[&name]).inc_by(packet.data.len() as u64);
+                    }
+                }
             }
+            Err(pcap::Error::BufferOverflow) => overflows.inc(),
+            Err(e) => return Err(e.into()),
         }
     }
-
-    Ok(())
 }
